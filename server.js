@@ -14,9 +14,6 @@ const PORT = process.env.PORT || 8000;
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 
-// Connect DB
-connectDB();
-
 // Routes
 app.use('/api', apiRoutes);
 
@@ -31,10 +28,18 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'Something went wrong!' });
 });
 
-// Start server
-app.listen(PORT, () => {
-  console.log(`🚀 Smart Home Simulator: http://localhost:${PORT}`);
-  console.log(`📊 Health: http://localhost:${PORT}/health`);
-  console.log(`🧪 Test: http://localhost:${PORT}/api/test`);
-  console.log(`🔄 Agent data: http://localhost:${PORT}/api/sim/history`);
+const start = async () => {
+  await connectDB();
+
+  app.listen(PORT, () => {
+    console.log(`🚀 Smart Home Simulator: http://localhost:${PORT}`);
+    console.log(`📊 Health: http://localhost:${PORT}/health`);
+    console.log(`🧪 Test: http://localhost:${PORT}/api/test`);
+    console.log(`🔄 Agent data: http://localhost:${PORT}/api/sim/history`);
+  });
+};
+
+start().catch((err) => {
+  console.error('Failed to start server:', err.message);
+  process.exit(1);
 });

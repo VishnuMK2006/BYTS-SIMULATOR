@@ -1,23 +1,43 @@
-// sim/cron.js
 const cron = require('node-cron');
-const History = require('../models/History');
-const { generateAgentData, storeHistoryBatch } = require('../utils/dataGenerator');
+const User = require('../models/User');
+const { generateSensorData, calculateAndStoreHistory, trimOldRecords } = require('../utils/dataGenerator');
 
-const simulationLoop = async () => {
-  console.log('🔄 Simulation tick:', new Date().toISOString());
-
-  try {
-    const freshData = generateAgentData(2); // 2 new points per tick
-    await storeHistoryBatch(freshData);
-    console.log('✅ Added 2 history points');
-  } catch (error) {
-    console.error('❌ Simulation error:', error.message);
-  }
+// Run one full simulation cycle for a single user
+const runSimulationForUser = async (userId, ticks = 5) => {
+  await generateSensorData(userId, ticks);
+  await calculateAndStoreHistory(userId);
+  await trimOldRecords(userId);
 };
 
-// Schedule every 2 minutes
-cron.schedule('* * * * *', simulationLoop);
+// Run simulation for all users (used by cron and manual trigger)
+const simulationLoop = async (ticks = 5) => {
+  console.log('🔄 Simulation tick:', new Date().toISOString());
+  const users = await User.find({ simulation_enabled: true }, '_id').lean();
+  if (!users.length) {
+    console.warn('⚠️ No eligible users found (simulation_enabled=false), skipping run');
+    return { ran: false, users: [], reason: 'no_enabled_users' };
+  }
 
-console.log('🚀 Simulation loop started (every 1 minute)');
+  const results = [];
 
-module.exports = { simulationLoop };
+  for (const { _id } of users) {
+    try {
+      await runSimulationForUser(_id, ticks);
+      results.push({ userId: _id.toString(), status: 'ok' });
+    } catch (error) {
+      console.error(`❌ Simulation error for user ${_id}:`, error.message);
+      results.push({ userId: _id.toString(), status: 'error', message: error.message });
+    }
+  }
+
+  console.log(`✅ Full simulation cycle complete for ${results.length} user(s)`);
+  return { ran: true, users: results };
+};
+
+// Every 2 minutes (agent polls every 30s, this is fine)
+cron.schedule('*/2 * * * *', () => simulationLoop().catch(err => {
+  console.error('❌ Scheduled simulation error:', err.message);
+}));
+
+console.log('🚀 Simulation loop scheduled (every 2 minutes; per-user enable)');
+module.exports = { simulationLoop, runSimulationForUser };
